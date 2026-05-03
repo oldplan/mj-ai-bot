@@ -1,0 +1,23 @@
+# Secrets
+.env
+
+# Local DB
+*.db
+*.db-journal
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+venv/
+.env.bak
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Voice cache
+voice_*.ogg
+/tmp/voice_*.ogg
