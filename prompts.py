@@ -491,7 +491,8 @@ USER @{user_name} TAGGED YOU (@{bot_username}) AND SAID: "{user_message}"
 {_format_history(history or [])}
 
 Reply gentle, supportive, 1 short Hinglish sentence. Ek 🤍/🌻/💛 emoji.
-Begin reply with @{user_name}. No prefixes."""
+@{user_name} ya unka naam reply mein MAT likh — Telegram apne aap reply
+threading mein dikha deta hai kis ko reply kar rahe ho. No prefixes."""
 
     base = _maybe_nuclear(BASE_SYSTEM_PROMPT, nuclear)
     bhojpuri = _bhojpuri_hint()
@@ -509,15 +510,16 @@ VICTIM @{user_name} TAGGED YOU (@{bot_username}) AND SAID: "{user_message}"
 {history_block}{facts_block}
 
 REPLY RULES:
-- @{user_name} se shuru kar reply.
+- @{user_name} ya unka naam reply mein MAT likh — Telegram apne aap reply
+  threading mein dikha deta hai kis ko reply kar rahe ho. Seedha roast bol.
 - 8-15 words, savage Hinglish (group: 5-9 words).
 - Direct reply only — koi prefix nahi. Stage directions NAHI.
 - REPEAT MAT KAR — har reply mein NAYA angle. Template mat use kar.
 - Hindi+English MIX zaruri — pure English = FAIL.
 
-Example (COPY MAT KAR, apna bana):
-- "@ramesh oo chal hat, tujhe bolne ka license kisne diya? 💅"
-- "@priya tera haal? Bhai mirror dekh, sab samajh aa jayega 💀"
+Example (COPY MAT KAR, apna bana — note koi @handle nahi):
+- "Oo chal hat, tujhe bolne ka license kisne diya? 💅"
+- "Tera haal? Bhai mirror dekh, sab samajh aa jayega 💀"
 """
 
 

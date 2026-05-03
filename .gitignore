@@ -1,5 +1,7 @@
-# Secrets
+# Secrets / local config — only the example template is committed.
+config.py
 .env
+.env.bak
 
 # Local DB
 *.db
@@ -12,7 +14,6 @@ __pycache__/
 *.pyd
 .venv/
 venv/
-.env.bak
 
 # OS
 .DS_Store

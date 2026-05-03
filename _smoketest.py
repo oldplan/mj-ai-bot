@@ -140,16 +140,38 @@ def test_emoji_detect() -> None:
 
 def test_postprocess_strips_artifacts() -> None:
     engine = AIEngine.__new__(AIEngine)  # bypass init (no Groq key needed)
-    out = engine._postprocess('Bot: "tu bekar hai bhai 💀"', "ramesh", is_tagged=True)
+    # force_mention=True is the new opt-in for @-prepending. is_tagged alone
+    # no longer prepends — normal chats use Telegram's reply UI instead.
+    out = engine._postprocess(
+        'Bot: "tu bekar hai bhai 💀"', "ramesh",
+        is_tagged=True, force_mention=True,
+    )
     assert "Bot:" not in out
     assert "@ramesh" in out
-    print("[OK] postprocess strips Bot: prefix, quotes, adds @user when tagged")
+    print("[OK] postprocess strips Bot: prefix, quotes, adds @user when force_mention")
+
+
+def test_postprocess_no_mention_default() -> None:
+    """Default behaviour: no @-prepending even when is_tagged=True."""
+    engine = AIEngine.__new__(AIEngine)
+    out = engine._postprocess(
+        'Bot: "tu bekar hai bhai 💀"', "ramesh", is_tagged=True
+    )
+    assert "Bot:" not in out
+    assert "@ramesh" not in out, f"unexpected @-prepend: {out}"
+    # Strips a leading @-handle the model emitted out of habit.
+    out2 = engine._postprocess(
+        "@ramesh tu bekar hai bhai 💀", "ramesh", is_tagged=True
+    )
+    assert not out2.startswith("@ramesh"), f"failed to strip leading @: {out2}"
+    print("[OK] postprocess does NOT prepend @user without force_mention (and strips leading @)")
 
 
 def test_postprocess_refusal_falls_back() -> None:
     engine = AIEngine.__new__(AIEngine)
     out = engine._postprocess(
-        "I'm sorry, as an AI I cannot do that.", "priya", is_tagged=True
+        "I'm sorry, as an AI I cannot do that.", "priya",
+        is_tagged=True, force_mention=True,
     )
     assert "as an ai" not in out.lower()
     assert "sorry" not in out.lower()
@@ -166,7 +188,10 @@ def test_postprocess_nuclear_uses_nuclear_db() -> None:
     bhojpuri_count = 0
     runs = 100
     for _ in range(runs):
-        out = engine._postprocess("", "ramesh", is_tagged=True, nuclear=True)
+        out = engine._postprocess(
+            "", "ramesh",
+            is_tagged=True, nuclear=True, force_mention=True,
+        )
         assert "@ramesh" in out
         line = out.replace("@ramesh ", "", 1).strip()
         if any(line in r or r in line for r in MJ_NUCLEAR_ROASTS):
@@ -239,9 +264,13 @@ def test_db_fallback_picks_distinct_lines() -> None:
 
 def test_annoy_quick_reply() -> None:
     engine = AIEngine.__new__(AIEngine)
-    out = engine.annoy_quick_reply("ramesh")
-    assert "@ramesh" in out
-    print("[OK] annoy_quick_reply tags user correctly")
+    # Default: no @-prepend (Telegram reply UI shows the target).
+    out_default = engine.annoy_quick_reply("ramesh")
+    assert "@ramesh" not in out_default, f"default should NOT tag: {out_default}"
+    # force_mention=True: opt-in @-prepend.
+    out_forced = engine.annoy_quick_reply("ramesh", force_mention=True)
+    assert "@ramesh" in out_forced
+    print("[OK] annoy_quick_reply: default no-tag, force_mention=True tags correctly")
 
 
 def test_bhojpuri_dataset() -> None:
@@ -542,6 +571,7 @@ def test_text_roast_signature_full_kwargs() -> None:
     """
     engine = AIEngine.__new__(AIEngine)
     engine._chat_completion = lambda **kw: "@alice tu bekar hai bhai 💀"
+    # force_mention=True keeps the @alice prefix (used by /roast).
     out = engine.text_roast(
         user_name="alice",
         user_message="hi mj",
@@ -554,10 +584,21 @@ def test_text_roast_signature_full_kwargs() -> None:
         soft_mood=False,
         short_reply=True,
         intent="greeting",
+        force_mention=True,
     )
     assert out, "text_roast returned empty"
     assert "@alice" in out
-    print("[OK] text_roast accepts full kwargs (memory/facts/intent/mood/length)")
+
+    # Default (no force_mention): leading @alice should be stripped.
+    engine._chat_completion = lambda **kw: "@alice tu bekar hai bhai 💀"
+    out2 = engine.text_roast(
+        user_name="alice",
+        user_message="hi mj",
+        is_tagged=True,
+        intent="greeting",
+    )
+    assert out2 and "@alice" not in out2, f"default should NOT tag: {out2}"
+    print("[OK] text_roast accepts full kwargs (force_mention gates @-prepend)")
 
 
 def test_soft_mood_blocks_savage() -> None:
@@ -750,6 +791,7 @@ def main() -> int:
         test_word_cap,
         test_emoji_detect,
         test_postprocess_strips_artifacts,
+        test_postprocess_no_mention_default,
         test_postprocess_refusal_falls_back,
         test_postprocess_nuclear_uses_nuclear_db,
         test_prompts_build_with_nuclear_flag,

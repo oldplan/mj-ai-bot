@@ -9,6 +9,15 @@ local **3,750+ entry** Hinglish roast database.
 > bugs gaye, persona zyada human + aggressive ho gayi, `/roast` ab user ke
 > chats scan karke personal nuclear roast deti hai, aur 180+ extra toxic
 > lines + 30+ naye sigma ragebait chains daale gaye hain.
+>
+> ✨ **Latest update (May 2026):**
+> - **Sirf `/roast` pe `@username` aata hai.** Normal chats mein bot ab
+>   Telegram ke native reply UI pe rely karta hai — wahin already dikha
+>   deta hai kis ko reply hai. Group chat clean ho gaya, double-tagging
+>   gone.
+> - **`.env` system removed → `config.py`.** Sab settings ek hi Python
+>   file mein. `cp config.example.py config.py` aur edit kar — bas.
+>   Koi `dotenv`, koi env var, kuch nahi.
 
 ---
 
@@ -65,15 +74,16 @@ local **3,750+ entry** Hinglish roast database.
 
 ### 30+ new sigma ragebait chains
 - New chains in `EXTRA_RAGEBAIT_CHAINS`, e.g.:
-  - **`Sune {mention} tere baap ko pata kya? 😏`**
+  - **`Sune tere baap ko pata kya? 😏`**
     - user replies *"kya"* → `Ki tu hijda hai 🤣`
     - user replies *"pata hai"* → `Pata hai fir bhi tujhe ghar mein kaise rehne dete hain 😒`
-  - **`Sune {mention} chhod diya — sahi kara hai 🤷`**
+  - **`Sune chhod diya — sahi kara hai 🤷`**
     - user replies *"kon"* → `Teri bandi, aur kon? 😏`
 - Each chain has a `default` punch as a fallback if the user's reply doesn't
-  match any keyword. Triggers support a `{mention}` placeholder that
-  expands to the user's `@handle` at runtime; old-style chains (no
-  placeholder) still work via the original prepend behaviour.
+  match any keyword. Trigger lines are sent as **Telegram replies**, so
+  the chat client already shows whose message MJ is baiting — no inline
+  `@handle` is added. (Internally chains may carry a `{mention}` token
+  for backward compatibility; it's stripped to empty at send time.)
 
 ### Memory — already strong, now wired everywhere
 - `conversation_history` (last 12 turns/user) and `user_facts` (the
@@ -113,8 +123,8 @@ local **3,750+ entry** Hinglish roast database.
 ### 1. Clone
 
 ```bash
-git clone https://github.com/<YOUR-ORG>/mj-savage-bot.git
-cd mj-savage-bot
+git clone https://github.com/oldplan/mj-ai-bot.git
+cd mj-ai-bot
 ```
 
 ### 2. Install deps
@@ -125,24 +135,46 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 3. Configure `.env`
+### 3. Configure `config.py`
+
+Copy the example, then open `config.py` in any text editor and fill it in.
+**No `.env`, no environment variables, no extra steps** — sab kuch ek hi
+Python file mein hai.
 
 ```bash
-cp .env.example .env
+cp config.example.py config.py
+nano config.py    # or: code config.py / vim config.py
 ```
 
-Fill in:
+Minimum two values you MUST set:
 
-| Variable | Required | Description |
+```python
+# ─── REQUIRED ──────────────────────────────────────────────────────────────
+TELEGRAM_BOT_TOKEN = "123456:ABC-DEF-your-bot-token-from-botfather"
+
+GROQ_API_KEYS = [
+    "gsk_aaa...",   # multi-key rotation: rate-limit hone par auto fallback
+    "gsk_bbb...",
+    "gsk_ccc...",
+]
+```
+
+Full settings reference:
+
+| Field | Required | Description |
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | **Yes** | From [@BotFather](https://t.me/BotFather) |
-| `GROQ_API_KEYS` | **Yes** | Comma-separated Groq API keys ([get here](https://console.groq.com/keys)) |
-| `MJ_ADMIN_IDS` | No | Comma-separated Telegram user IDs for admin commands |
-| `MJ_STICKER_HI` / `MJ_STICKER_LMAO` / `MJ_STICKER_SAVAGE` / `MJ_STICKER_VIP` | No | Sticker file_ids |
-| `MJ_STICKER_RATE` | No | Sticker send probability (default `0.05`) |
-| `MJ_ENABLE_SELF_EVAL` | No | LLM self-eval pass (default `false`) |
-| `MEME_FETCH_ENABLED` | No | Daily Reddit meme harvester (default `false`) |
-| `MEME_FETCH_INTERVAL_SEC` | No | Meme fetch interval (default `86400`) |
+| `GROQ_API_KEYS` | **Yes** | List of Groq API keys ([get here](https://console.groq.com/keys)) |
+| `ADMIN_IDS` | No | List of Telegram user IDs that can run admin commands |
+| `STICKERS` | No | Dict mapping `"hi"` / `"lmao"` / `"savage"` / `"vip"` → sticker file_id |
+| `STICKER_RATE` | No | Sticker send probability (default `0.05`) |
+| `ENABLE_SELF_EVAL` | No | LLM self-eval pass (default `False`) |
+| `MEME_FETCH_ENABLED` | No | Daily Reddit meme harvester (default `False`) |
+| `MEME_FETCH_INTERVAL_SEC` | No | Meme fetch interval (default `86400` = 24h) |
+| `DB_PATH` | No | SQLite path override (default `"savage_queen.db"`) |
+
+> `config.py` is in `.gitignore` so your real tokens never land on GitHub.
+> Only `config.example.py` (the template) is checked in.
 
 ### 4. Disable group privacy (so MJ can read tagged messages)
 
@@ -171,8 +203,8 @@ After=network.target
 [Service]
 Type=simple
 User=ubuntu
-WorkingDirectory=/home/ubuntu/mj-savage-bot
-ExecStart=/home/ubuntu/mj-savage-bot/.venv/bin/python bot.py
+WorkingDirectory=/home/ubuntu/mj-ai-bot
+ExecStart=/home/ubuntu/mj-ai-bot/.venv/bin/python bot.py
 Restart=always
 RestartSec=5
 
@@ -240,7 +272,8 @@ sudo journalctl -u mj-bot -f
   it back: she roasts the sender even harder, using THEIR memory.
 
 ### Ragebait flow
-- ~10% of replies are bait messages like *"Sune @user tere baap ko pata kya? 😏"*.
+- ~10% of replies are bait messages like *"Sune tere baap ko pata kya? 😏"*
+  (sent as a Telegram reply, so the target is shown by the client itself).
 - If the user replies (e.g. *"kya"*), MJ delivers the punchline:
   *"Ki tu hijda hai 🤣"*.
 - Each bait has multiple keyword punchlines + a `default` fallback.
@@ -264,8 +297,14 @@ sudo journalctl -u mj-bot -f
 
 ## Multi-Key Groq Rotation
 
-```env
-GROQ_API_KEYS=gsk_key1...,gsk_key2...,gsk_key3...
+In `config.py`:
+
+```python
+GROQ_API_KEYS = [
+    "gsk_key1...",
+    "gsk_key2...",
+    "gsk_key3...",
+]
 ```
 
 When one key hits 429, MJ rotates to the next. If all keys are exhausted,
@@ -288,10 +327,11 @@ anti-repeat filtered).
 ├── mj_user_style_toxic.py    # NEW: 189 user-style toxic lines + 32 sigma ragebait chains.
 ├── viral_memes.py            # 163-line curated viral meme seed + intent→tag index.
 ├── meme_fetcher.py           # Optional daily Reddit harvester.
-├── stickers.py               # Optional env-driven sticker hooks.
+├── stickers.py               # Optional config-driven sticker hooks.
 ├── _smoketest.py             # Smoke tests (all passing — incl. zero duplicates check).
+├── config.example.py         # Template — copy to config.py and edit.
+├── config.py                 # Your local settings (gitignored).
 ├── requirements.txt
-├── .env.example
 └── .gitignore
 ```
 
@@ -310,10 +350,12 @@ anti-repeat filtered).
 7. **Anti-repeat (in-message)**: `_dedupe_internal` strips any sentence
    the model echoed twice within one reply.
 8. **Hinglish enforcement**: pure English replies → DB fallback.
-9. Postprocess: strip artifacts, cap words, add emoji, prepend @mention.
+9. Postprocess: strip artifacts, cap words, add emoji. **`@username` is
+   only prepended on `/roast`** — normal replies use Telegram's native
+   reply threading instead of inline mentions.
 10. ~10% chance: send a ragebait trigger instead of normal reply.
 11. **`/roast`**: load target's history + burn book → nuclear personal roast
-    (or self-defense flip if used against MJ).
+    (or self-defense flip if used against MJ). Always tags `@target`.
 12. **Fallback**: if all AI keys fail → pick from 3,750+ local lines (also
     anti-repeat filtered).
 

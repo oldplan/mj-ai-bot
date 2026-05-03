@@ -284,14 +284,22 @@ def run_fetch(
 
 # ─── BACKGROUND SCHEDULER ───────────────────────────────────────────────────
 def is_fetch_enabled() -> bool:
-    """Reddit fetcher is opt-in via env var."""
-    val = os.environ.get("MEME_FETCH_ENABLED", "false").lower()
-    return val in ("1", "true", "yes", "on")
+    """Reddit fetcher is opt-in. Reads config.py first, env var as fallback."""
+    try:
+        import config
+        return bool(getattr(config, "MEME_FETCH_ENABLED", False))
+    except ImportError:
+        val = os.environ.get("MEME_FETCH_ENABLED", "false").lower()
+        return val in ("1", "true", "yes", "on")
 
 
 def fetch_interval_seconds() -> int:
-    """Default 24 hours between runs. Override with MEME_FETCH_INTERVAL_SEC."""
+    """Default 24 hours between runs. Reads config.MEME_FETCH_INTERVAL_SEC."""
     try:
-        return max(60, int(os.environ.get("MEME_FETCH_INTERVAL_SEC", "86400")))
-    except ValueError:
-        return 86400
+        import config
+        return max(60, int(getattr(config, "MEME_FETCH_INTERVAL_SEC", 86400)))
+    except (ImportError, TypeError, ValueError):
+        try:
+            return max(60, int(os.environ.get("MEME_FETCH_INTERVAL_SEC", "86400")))
+        except ValueError:
+            return 86400

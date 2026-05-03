@@ -6,7 +6,10 @@
   Tag-reply behaviour:
     - In groups, bot only replies if user TAGS it (mention) or REPLIES to it.
     - In private chat, bot replies to every message.
-    - Reply always mentions the user back: '@user1 <savage roast>'.
+    - Bot uses Telegram's native reply threading to show the target — it
+      does NOT prepend "@username" to the reply text in normal chats.
+    - Only /roast (and similar mention-required commands) explicitly write
+      the target's @handle in the reply.
 =============================================================================
 """
 
@@ -16,6 +19,7 @@ import json
 import logging
 import os
 import random
+import re
 import time
 from typing import Optional
 
@@ -438,6 +442,10 @@ async def roast_cmd(message: types.Message) -> None:
         history=history,
         facts=facts,
         recent_replies=recent_replies,
+        # /roast explicitly tags the target's @handle so the chat can see
+        # WHO is being roasted (this is a top-level message.answer, not
+        # a Telegram reply — there's no native threading hint).
+        force_mention=True,
     )
 
     db.add_roast(target.id)
@@ -531,12 +539,16 @@ async def cooloff_cmd(message: types.Message) -> None:
 
 # ─── ADMIN: VIRAL MEMES ──────────────────────────────────────────────────────
 def _is_admin(user_id: int) -> bool:
-    """User is admin if their id appears in MJ_ADMIN_IDS env (comma-separated)."""
-    raw = os.environ.get("MJ_ADMIN_IDS", "")
-    if not raw:
+    """User is admin if their id appears in config.ADMIN_IDS."""
+    try:
+        import config
+    except ImportError:
         return False
-    ids = {p.strip() for p in raw.replace(",", " ").split() if p.strip()}
-    return str(user_id) in ids
+    admin_ids = getattr(config, "ADMIN_IDS", []) or []
+    try:
+        return int(user_id) in {int(x) for x in admin_ids}
+    except (TypeError, ValueError):
+        return False
 
 
 @router.message(Command("addmeme"))
@@ -735,7 +747,9 @@ async def text_handler(message: types.Message) -> None:
                         break
                 db.delete_ragebait(message.chat.id, message.reply_to_message.message_id)
                 if punchline:
-                    final = f"@{name} {punchline}" if name else punchline
+                    # No @-prepend — Telegram reply threading already shows
+                    # whose msg this is responding to.
+                    final = punchline
                     db.add_roast(user.id)
                     db.save_history(user.id, "bot", final)
                     db.save_recent_reply(user.id, final)
@@ -791,7 +805,9 @@ async def text_handler(message: types.Message) -> None:
         )
     except Exception as e:  # noqa: BLE001
         log.exception("text_handler AI failure: %s", e)
-        reply = f"@{name} " + random.choice(ALL_ROASTS)
+        # No @-prepend on the AI-failure fallback either — Telegram reply
+        # threading already shows the target.
+        reply = random.choice(ALL_ROASTS)
 
     db.add_roast(user.id)
     db.add_coins(user.id, 5)
@@ -801,14 +817,16 @@ async def text_handler(message: types.Message) -> None:
     # ~10% chance: swap reply for a ragebait trigger (not in soft mood)
     if not soft_mood and random.random() < 0.10 and RAGEBAIT_CHAINS:
         chain_trigger, chain_map = random.choice(RAGEBAIT_CHAINS)
-        mention = f"@{name}" if name else "bhai"
-        # New chains carry a literal {mention} placeholder; old ones don't.
-        # Use plain replace (not str.format) so other braces in the trigger
-        # are left alone — e.g. "tu jab {} likhta hai" should stay as-is.
+        # No @-prepend — Telegram reply threading already shows the target.
+        # New-style chains carry a literal {mention} placeholder; we strip
+        # that to empty (and clean up double spaces) so the trap reads
+        # naturally without an explicit @handle.
         if "{mention}" in chain_trigger:
-            ragebait_reply = chain_trigger.replace("{mention}", mention)
+            ragebait_reply = chain_trigger.replace("{mention}", "").strip()
+            ragebait_reply = re.sub(r"\s+", " ", ragebait_reply)
+            ragebait_reply = re.sub(r"\s+([?!.,;:])", r"\1", ragebait_reply)
         else:
-            ragebait_reply = f"{mention} {chain_trigger}" if mention else chain_trigger
+            ragebait_reply = chain_trigger
         sent_msg = await message.reply(ragebait_reply)
         db.save_ragebait(message.chat.id, sent_msg.message_id, json.dumps(chain_map))
         db.save_history(user.id, "bot", ragebait_reply)

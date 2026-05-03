@@ -64,10 +64,18 @@ MAX_RETRIES_FOR_QUALITY = 2
 RELEVANCE_MIN_OVERLAP = 1
 RELEVANCE_MIN_USER_WORDS = 4   # only enforce when user msg has enough content
 
-# Self-eval (off by default — adds latency).
-ENABLE_SELF_EVAL = os.environ.get("MJ_ENABLE_SELF_EVAL", "false").lower() in (
-    "1", "true", "yes", "on"
-)
+# Self-eval (off by default — adds latency). Reads config.py first, env fallback.
+def _read_self_eval_flag() -> bool:
+    try:
+        import config
+        return bool(getattr(config, "ENABLE_SELF_EVAL", False))
+    except ImportError:
+        return os.environ.get("MJ_ENABLE_SELF_EVAL", "false").lower() in (
+            "1", "true", "yes", "on"
+        )
+
+
+ENABLE_SELF_EVAL = _read_self_eval_flag()
 
 # Adaptive length: short replies for group chats.
 SHORT_REPLY_MAX_TOKENS = 50
@@ -340,6 +348,7 @@ class AIEngine:
         short_reply: bool = False,
         intent: Optional[str] = None,
         dynamic_memes: Optional[Iterable[str]] = None,
+        force_mention: bool = False,
     ) -> str:
         """Generate a savage Hinglish text reply, capped at 20 words.
 
@@ -440,6 +449,7 @@ class AIEngine:
             intent=intent,
             dynamic_memes=dynamic_memes,
             recent_replies=recent_replies,
+            force_mention=force_mention,
         )
 
     def photo_roast(self, user_name: str, photo_url: str, nuclear: bool = False) -> str:
@@ -693,6 +703,7 @@ class AIEngine:
         intent: Optional[str] = None,
         dynamic_memes: Optional[Iterable[str]] = None,
         recent_replies: Optional[Iterable[str]] = None,
+        force_mention: bool = False,
     ) -> str:
         reply = self._strip_artifacts(reply)
 
@@ -730,7 +741,16 @@ class AIEngine:
         max_words = 25 if soft_mood else MAX_WORDS
         reply = self._cap_words(reply, max_words)
 
-        if is_tagged and user_name and "@" + user_name not in reply:
+        # Mention handling — DEFAULT OFF. Telegram's native reply UI
+        # already shows whose message we're replying to, so adding "@user"
+        # in normal chat is redundant noise. Only prepend when the caller
+        # explicitly asks (e.g. /roast, where the target's name carries
+        # roast meaning).
+        if not force_mention:
+            # Strip a leading "@handle " the model may still emit out of
+            # habit — keeps normal chats clean of unnecessary mentions.
+            reply = re.sub(r"^@\w{2,40}[\s,:!\-]+", "", reply).lstrip()
+        elif user_name and "@" + user_name not in reply:
             reply = f"@{user_name} {reply}"
 
         if not _has_emoji(reply):
@@ -792,10 +812,15 @@ class AIEngine:
                 return candidate
         return _pick()
 
-    def annoy_quick_reply(self, user_name: str) -> str:
-        """Fast non-AI reply for trivial annoy-tag spam (sub-50ms)."""
+    def annoy_quick_reply(self, user_name: str, force_mention: bool = False) -> str:
+        """Fast non-AI reply for trivial annoy-tag spam (sub-50ms).
+
+        Mention prepending is OFF by default — Telegram's reply UI already
+        shows the target. Pass force_mention=True only if the caller really
+        needs the @handle inline.
+        """
         line = random.choice(ANNOY_TRIGGER_REPLIES)
-        if user_name and "@" + user_name not in line:
+        if force_mention and user_name and "@" + user_name not in line:
             line = f"@{user_name} {line}"
         return line
 

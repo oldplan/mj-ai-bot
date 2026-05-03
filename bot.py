@@ -2,11 +2,13 @@
 =============================================================================
   bot.py — MJ (Hinglish Savage Queen) Telegram bot — entry point.
 
-  Run karne ke liye:
-    python bot.py
+  Run:
+    1. cp config.example.py config.py
+    2. open config.py and fill TELEGRAM_BOT_TOKEN + GROQ_API_KEYS
+    3. python3 bot.py
 
-  Aiogram v3 + Groq + SQLite par chalta hai.
-  Config .env se load hota hai — .env.example dekh ke apni .env bana.
+  Aiogram v3 + Groq + SQLite par chalta hai. Configuration ek hi file mein
+  hai — config.py. Koi .env file ki zaroorat nahi.
 =============================================================================
 """
 
@@ -15,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import re
 import sys
 
 from aiogram import Bot, Dispatcher
@@ -31,51 +32,68 @@ log = logging.getLogger("mj.bot")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# CONFIG — .env se load, fallback to environment variables
+# CONFIG — load + validate from config.py (single source of truth).
 # ─────────────────────────────────────────────────────────────────────────────
-def _load_dotenv() -> None:
-    """Minimal .env loader — no external dependency needed."""
-    env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
-    if not os.path.isfile(env_path):
-        return
-    with open(env_path, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if "=" not in line:
-                continue
-            key, _, value = line.partition("=")
-            key = key.strip()
-            value = value.strip().strip("'\"")
-            if key and value:
-                os.environ.setdefault(key, value)
+def _load_config():
+    """Load config.py from the repo root. Fall back to config.example.py
+    with a clear warning if config.py is missing.
+    """
+    try:
+        import config as _cfg  # type: ignore[import-not-found]
+        return _cfg, False
+    except ImportError:
+        try:
+            import config_example as _cfg  # type: ignore[import-not-found]
+            return _cfg, True
+        except ImportError:
+            try:
+                # config.example.py is the on-disk template; load it by path.
+                import importlib.util
+                here = os.path.dirname(os.path.abspath(__file__))
+                example_path = os.path.join(here, "config.example.py")
+                if os.path.isfile(example_path):
+                    spec = importlib.util.spec_from_file_location(
+                        "config_example", example_path
+                    )
+                    if spec and spec.loader:
+                        mod = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(mod)
+                        return mod, True
+            except Exception:  # noqa: BLE001
+                pass
+            sys.exit(
+                "config.py not found.\n"
+                "  Run: cp config.example.py config.py\n"
+                "  Then edit config.py and fill TELEGRAM_BOT_TOKEN + GROQ_API_KEYS."
+            )
 
 
-_load_dotenv()
+cfg, _is_example = _load_config()
+if _is_example:
+    log.warning(
+        "Loaded config.example.py — config.py is missing. "
+        "Run `cp config.example.py config.py` and edit it."
+    )
 
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_BOT_TOKEN: str = (getattr(cfg, "TELEGRAM_BOT_TOKEN", "") or "").strip()
 if not TELEGRAM_BOT_TOKEN:
-    sys.exit("TELEGRAM_BOT_TOKEN set nahi hai. .env file bana ya env var set kar.")
+    sys.exit(
+        "TELEGRAM_BOT_TOKEN khaali hai. config.py mein apna BotFather token daal."
+    )
 
-_raw_keys = os.environ.get("GROQ_API_KEYS", "") or os.environ.get("GROQ_API_KEY", "")
-GROQ_API_KEYS = [k.strip() for k in re.split(r"[,\s]+", _raw_keys) if k.strip()]
+_raw_keys = getattr(cfg, "GROQ_API_KEYS", []) or []
+if isinstance(_raw_keys, str):
+    # Tolerate a single comma-separated string for backward-compat.
+    _raw_keys = [k.strip() for k in _raw_keys.split(",")]
+GROQ_API_KEYS: list[str] = [k.strip() for k in _raw_keys if k and k.strip()]
 if not GROQ_API_KEYS:
-    sys.exit("GROQ_API_KEYS set nahi hai. .env file mein Groq keys daal.")
+    sys.exit(
+        "GROQ_API_KEYS khaali hai. config.py mein apni Groq keys daal "
+        "(https://console.groq.com/keys)."
+    )
 
-MEME_FETCH_ENABLED = os.environ.get("MEME_FETCH_ENABLED", "false").lower() in (
-    "1", "true", "yes",
-)
-MEME_FETCH_INTERVAL_SEC = int(os.environ.get("MEME_FETCH_INTERVAL_SEC", "86400"))
-
-# Admin user IDs (comma-separated in env)
-_admin_raw = os.environ.get("MJ_ADMIN_IDS", "")
-ADMIN_IDS: list[int] = [
-    int(x) for x in re.split(r"[,\s]+", _admin_raw) if x.strip().isdigit()
-]
-
-STICKER_RATE = float(os.environ.get("MJ_STICKER_RATE", "0.05"))
-# ─────────────────────────────────────────────────────────────────────────────
+MEME_FETCH_ENABLED: bool = bool(getattr(cfg, "MEME_FETCH_ENABLED", False))
+MEME_FETCH_INTERVAL_SEC: int = int(getattr(cfg, "MEME_FETCH_INTERVAL_SEC", 86400))
 
 
 async def _resolve_bot_username(bot: Bot) -> str:
@@ -153,4 +171,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except (KeyboardInterrupt, SystemExit):
-        print("\n💅 MJ ne shop bandh kar diya. Tata.")
+        pass
